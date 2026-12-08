@@ -19,6 +19,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
     <InvariantGlobalization>false</InvariantGlobalization>
     <Version>0.1.0</Version>

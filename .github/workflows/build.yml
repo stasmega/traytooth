@@ -22,9 +22,9 @@ jobs:
           - rid: win-arm64
             platform: ARM64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
 
@@ -38,7 +38,7 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path out/Traytooth/* -DestinationPath Traytooth-${{ matrix.rid }}.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Traytooth-${{ matrix.rid }}
           path: out/Traytooth
