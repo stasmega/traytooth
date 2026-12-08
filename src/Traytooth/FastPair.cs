@@ -43,7 +43,14 @@ internal sealed class FastPairScanner
 
     private void OnReceived(BluetoothLEAdvertisementWatcher sender, BluetoothLEAdvertisementReceivedEventArgs args)
     {
+        try { OnReceivedCore(args); } catch (Exception ex) { Log.Error("FastPair", ex); }
+    }
+
+    private void OnReceivedCore(BluetoothLEAdvertisementReceivedEventArgs args)
+    {
         ulong addr = args.BluetoothAddress;
+        bool hadModel = _models.TryGetValue(addr, out var oldModel);
+        bool hadName = _names.ContainsKey(addr);
         string? localName = args.Advertisement.LocalName;
         if (!string.IsNullOrWhiteSpace(localName)) _names[addr] = localName;
 
@@ -64,7 +71,9 @@ internal sealed class FastPairScanner
         {
             _names.TryGetValue(addr, out var name);
             if (name == null && _resolving.TryAdd(addr, true)) _ = ResolveNameAsync(addr, modelId);
-            ModelSeen?.Invoke(addr, modelId, name);
+            // Adverts arrive many times per second: report only news.
+            bool changed = !hadModel || oldModel != modelId || (!hadName && name != null);
+            if (changed) ModelSeen?.Invoke(addr, modelId, name);
         }
     }
 

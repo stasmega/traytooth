@@ -15,6 +15,10 @@ public static class Program
             return 0;
         }
 
+        Log.Info($"start {Environment.OSVersion} {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("AppDomain", e.ExceptionObject as Exception ?? new Exception("?"));
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("Task", e.Exception); e.SetObserved(); };
+
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_p =>
         {

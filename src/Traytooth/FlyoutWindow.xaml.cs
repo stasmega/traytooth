@@ -21,6 +21,7 @@ public sealed partial class FlyoutWindow : Window
     private bool _syncingToggle;
     private bool _shuttingDown;
     private long _hiddenAt;
+    private RectInt32 _lastRect;
 
     public FlyoutWindow(BluetoothService bt)
     {
@@ -56,8 +57,8 @@ public sealed partial class FlyoutWindow : Window
             if (e.WindowActivationState == WindowActivationState.Deactivated && _visible) HideFlyout();
         };
 
-        bt.RadioChanged += () => { SyncRadio(); UpdateSize(); };
-        bt.ListsChanged += () => { SyncLists(); UpdateSize(); };
+        bt.RadioChanged += () => Log.Guard("RadioChanged", () => { SyncRadio(); if (_visible) UpdateSize(); });
+        bt.ListsChanged += () => Log.Guard("ListsChanged", () => { SyncLists(); if (_visible) UpdateSize(); });
         SyncRadio();
         SyncLists();
     }
@@ -76,12 +77,11 @@ public sealed partial class FlyoutWindow : Window
         SyncRadio();
         SyncLists();
         UpdateSize();
-        AppWindow.Show(true);
         Activate();
         Native.SetForegroundWindow(_hwnd);
         _bt.StartScan();
         // Re-measure once the rows have actually been laid out.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateSize);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Log.Guard("UpdateSize", UpdateSize));
     }
 
     private void HideFlyout()
@@ -120,6 +120,12 @@ public sealed partial class FlyoutWindow : Window
     }
 
     private async void RadioToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        try { await ToggleRadioAsync(); }
+        catch (Exception ex) { Log.Error("RadioToggle", ex); }
+    }
+
+    private async Task ToggleRadioAsync()
     {
         if (_syncingToggle) return;
         bool on = RadioToggle.IsOn;
@@ -162,6 +168,9 @@ public sealed partial class FlyoutWindow : Window
         bool top = cursor.Y < wa.Y + wa.Height / 2;
         int x = wa.X + wa.Width - w - m;
         int y = top ? wa.Y + m : wa.Y + wa.Height - hp - m;
-        AppWindow.MoveAndResize(new RectInt32(x, y, w, hp));
+        var rect = new RectInt32(x, y, w, hp);
+        if (rect.X == _lastRect.X && rect.Y == _lastRect.Y && rect.Width == _lastRect.Width && rect.Height == _lastRect.Height) return;
+        _lastRect = rect;
+        AppWindow.MoveAndResize(rect);
     }
 }

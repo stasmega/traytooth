@@ -47,8 +47,8 @@ public sealed partial class BluetoothService
     public BluetoothService(DispatcherQueue dq)
     {
         _dq = dq;
-        DeviceViewModel.Toggler = vm => _ = ToggleAsync(vm);
-        _fastPair.ModelSeen += (addr, model, name) => _dq.TryEnqueue(() => OnFastPairSeen(addr, model, name));
+        DeviceViewModel.Toggler = vm => Log.Guard("RequestToggle", () => _ = ToggleAsync(vm));
+        _fastPair.ModelSeen += (addr, model, name) => Post("FastPairSeen", () => OnFastPairSeen(addr, model, name));
     }
 
     public async Task StartAsync()
@@ -58,7 +58,7 @@ public sealed partial class BluetoothService
             await Radio.RequestAccessAsync();
             var radios = await Radio.GetRadiosAsync();
             _radio = radios.FirstOrDefault(r => r.Kind == RadioKind.Bluetooth);
-            if (_radio != null) _radio.StateChanged += (_, _) => _dq.TryEnqueue(() => RadioChanged?.Invoke());
+            if (_radio != null) _radio.StateChanged += (_, _) => Post("Radio", () => RadioChanged?.Invoke());
         }
         catch { _radio = null; }
         RadioChanged?.Invoke();
@@ -84,7 +84,7 @@ public sealed partial class BluetoothService
         string aqs = $"(System.Devices.Aep.ProtocolId:=\"{ClassicProtocol}\" OR System.Devices.Aep.ProtocolId:=\"{LeProtocol}\")" +
                      " AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#False";
         _nearbyWatcher = CreateWatcher(aqs, paired: false);
-        _nearbyWatcher.EnumerationCompleted += (_, _) => _dq.TryEnqueue(() => { IsScanning = false; ListsChanged?.Invoke(); });
+        _nearbyWatcher.EnumerationCompleted += (_, _) => Post("EnumDone", () => { IsScanning = false; ScheduleRebuild(); });
         _nearbyWatcher.Start();
         _fastPair.Start();
         ListsChanged?.Invoke();
@@ -112,9 +112,9 @@ public sealed partial class BluetoothService
     private DeviceWatcher CreateWatcher(string aqs, bool paired)
     {
         var w = DeviceInformation.CreateWatcher(aqs, Props, DeviceInformationKind.AssociationEndpoint);
-        w.Added += (_, info) => _dq.TryEnqueue(() => OnAdded(info));
-        w.Updated += (_, upd) => _dq.TryEnqueue(() => OnUpdated(upd));
-        w.Removed += (_, upd) => _dq.TryEnqueue(() => OnRemoved(upd, paired));
+        w.Added += (_, info) => Post("Added", () => OnAdded(info));
+        w.Updated += (_, upd) => Post("Updated", () => OnUpdated(upd));
+        w.Removed += (_, upd) => Post("Removed", () => OnRemoved(upd, paired));
         return w;
     }
 
@@ -132,7 +132,7 @@ public sealed partial class BluetoothService
             _devices[info.Id] = (info, vm);
             Apply(info, vm);
         }
-        Rebuild();
+        ScheduleRebuild();
     }
 
     private void OnUpdated(DeviceInformationUpdate upd)
@@ -140,7 +140,7 @@ public sealed partial class BluetoothService
         if (!_devices.TryGetValue(upd.Id, out var entry)) return;
         entry.Info.Update(upd);
         Apply(entry.Info, entry.Vm);
-        Rebuild();
+        ScheduleRebuild();
     }
 
     private void OnRemoved(DeviceInformationUpdate upd, bool fromPairedWatcher)
@@ -149,7 +149,7 @@ public sealed partial class BluetoothService
         if (_devices.TryGetValue(upd.Id, out var entry) && !entry.Vm.IsBusy && entry.Vm.IsPaired == fromPairedWatcher)
         {
             _devices.Remove(upd.Id);
-            Rebuild();
+            ScheduleRebuild();
         }
     }
 
@@ -190,6 +190,27 @@ public sealed partial class BluetoothService
 
     [GeneratedRegex(@"^(Bluetooth\s+)?([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")]
     private static partial Regex AddressLikeName();
+
+    private bool _rebuildPending;
+
+    private void Post(string where, Action action) => _dq.TryEnqueue(() => Log.Guard(where, action));
+
+    /// <summary>Watchers fire lots of updates (signal strength etc.): coalesce them into one rebuild per 200 ms.</summary>
+    private void ScheduleRebuild()
+    {
+        if (_rebuildPending) return;
+        _rebuildPending = true;
+        var t = _dq.CreateTimer();
+        t.Interval = TimeSpan.FromMilliseconds(200);
+        t.IsRepeating = false;
+        t.Tick += (timer, _) =>
+        {
+            timer.Stop();
+            _rebuildPending = false;
+            Log.Guard("Rebuild", Rebuild);
+        };
+        t.Start();
+    }
 
     /// <summary>Recomputes the two visible lists from the device table.</summary>
     private void Rebuild()
@@ -252,7 +273,7 @@ public sealed partial class BluetoothService
                 }
             }
         }
-        Rebuild();
+        ScheduleRebuild();
     }
 
     private void AttachModel(DeviceViewModel vm, string modelId)
@@ -291,6 +312,7 @@ public sealed partial class BluetoothService
         }
         catch (Exception ex)
         {
+            Log.Error("Toggle " + vm.Name, ex);
             ShowMessage(vm, "Ошибка: " + ex.Message);
         }
         finally

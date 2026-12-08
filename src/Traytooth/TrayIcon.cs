@@ -115,6 +115,12 @@ internal sealed class TrayIcon : IDisposable
 
     private IntPtr WindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        try { return WindowProcCore(hWnd, msg, wParam, lParam); }
+        catch (Exception ex) { Log.Error("WndProc", ex); return IntPtr.Zero; }
+    }
+
+    private IntPtr WindowProcCore(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
         if (msg == WM_TRAY)
         {
             int ev = LoWord(lParam);
