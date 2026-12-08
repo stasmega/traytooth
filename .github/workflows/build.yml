@@ -1,0 +1,50 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            platform: x64
+          - rid: win-arm64
+            platform: ARM64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish
+        run: >
+          dotnet publish src/Traytooth/Traytooth.csproj
+          -c Release -r ${{ matrix.rid }} -p:Platform=${{ matrix.platform }}
+          -o out/Traytooth
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path out/Traytooth/* -DestinationPath Traytooth-${{ matrix.rid }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Traytooth-${{ matrix.rid }}
+          path: out/Traytooth
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Traytooth-${{ matrix.rid }}.zip
